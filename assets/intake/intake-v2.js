@@ -65,12 +65,36 @@
     var s = String(raw || "").trim().replace(/[^A-Za-z0-9_-]/g, "");
     return s.length > 64 ? s.slice(0, 64) : s;
   }
+  function makeRef() {
+    var day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).replace(/-/g, "");
+    var alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    var bytes = new Uint8Array(4);
+    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+    else for (var i = 0; i < 4; i++) bytes[i] = Math.floor(Math.random() * 256);
+    var id = "";
+    for (var j = 0; j < 4; j++) id += alphabet[bytes[j] % alphabet.length];
+    return "TXI-" + day + "-" + id;
+  }
+  function stampNow() {
+    var d = new Date();
+    var ct = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(d).replace(" ", "T");
+    return d.toISOString() + " (" + ct + " CT)";
+  }
   function applyRef() {
     var el = form.elements.intake_ref;
     if (!el) return;
-    var raw = "";
-    try { raw = new URLSearchParams(location.search).get("ref") || ""; } catch (x) {}
-    el.value = sanitizeRef(raw);
+    var fromUrl = "";
+    try { fromUrl = sanitizeRef(new URLSearchParams(location.search).get("ref") || ""); } catch (x) {}
+    var current = sanitizeRef(el.value);
+    if (fromUrl) el.value = fromUrl;
+    else if (current.indexOf("TXI-") !== 0) el.value = makeRef();
+    var es = form.getAttribute("data-lang") === "es";
+    var name = (form.elements.contact_name && String(form.elements.contact_name.value || "").trim()) || (es ? "Sin nombre" : "No name");
+    var email = (form.elements.contact_email && String(form.elements.contact_email.value || "").trim()) || (es ? "sin correo" : "no email");
+    if (form.elements.submitted_at) form.elements.submitted_at.value = stampNow();
+    if (form.elements.subject) {
+      form.elements.subject.value = (es ? "Intake de TexanoAI — " : "TexanoAI Intake — ") + name + " (" + email + ") [" + el.value + "]";
+    }
   }
   function collect() {
     var data = {};
@@ -225,6 +249,11 @@
       out.append(k, v);
     });
     Object.keys(multi).forEach(function (k) { out.set(k, multi[k].join(", ")); });
+    var first = ["form-name", "subject", "contact_name", "contact_email", "lang", "submitted_at", "intake_ref"];
+    var ordered = new FormData();
+    first.forEach(function (k) { if (out.has(k)) ordered.append(k, out.get(k)); });
+    out.forEach(function (v, k) { if (first.indexOf(k) === -1) ordered.append(k, v); });
+    out = ordered;
     // optional MMX / Ethics Pulse (Annie v2): a skip is sent empty, never a default (unchecked boxes are otherwise omitted)
     ["brief_mmx_motivation","brief_mmx_identity","brief_mmx_context","brief_mmx_time","brief_pulse_under_load","brief_pulse_assumption_check",
      "brief_mmx_motivation_other","brief_mmx_identity_other","brief_mmx_time_other","brief_skills_tools_used","region","intake_ref"].forEach(function (k) {
